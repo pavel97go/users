@@ -1,0 +1,49 @@
+
+services:
+  db:
+    image: postgres:16
+    container_name: users-db
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: users_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U user -d users_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  migrations:
+    image: golang:1.25
+    container_name: users-migrations
+    working_dir: /app
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - .:/app
+    command: >
+      sh -c "
+      go run github.com/pressly/goose/v3/cmd/goose@latest
+        -dir db/migrations
+        postgres 'postgres://user:password@db:5432/users_db?sslmode=disable' up
+      "
+  app:
+    build: .
+    container_name: users-app
+    depends_on:
+      db:
+        condition: service_healthy
+      migrations:
+        condition: service_started
+    env_file:
+      - .env
+    ports:
+      - "8080:8080"
+
+volumes:
+  db_data:
